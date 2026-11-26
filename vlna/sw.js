@@ -1,6 +1,6 @@
 // Cache iba pre samotnú aplikáciu. Stream a metadáta idú vždy priamo zo siete.
-const CACHE = 'vlna-v2';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
+const CACHE = 'vlna-v3';
+const SHELL = ['./', './index.html', './app.css', './app.js', './manifest.webmanifest', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
