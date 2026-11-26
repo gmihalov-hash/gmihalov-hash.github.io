@@ -3,11 +3,12 @@
 // ====================================================================
 // Konfigurácia
 // ====================================================================
-const VERSION = '3.0';
+const VERSION = '3.1';
 const PRESETS = [
   {
     id: 'preset:clubradio', name: 'Club Rádio', tag: 'Dance · Club · House', color: '#d7261e',
     logo: '', source: 'preset', homepage: 'https://www.clubradio.cz', country: 'CZ', tags: ['dance', 'club', 'house'],
+    onair: 'clubradio',   // play.cz OnAir API: https://docs.api.play.cz/onairapi_getonair/
     streams: [
       { id: 'ipip', label: 'ipip.cz', info: 'MP3', url: 'https://ice2.ipip.cz/Clubradio.mp3',
         status: 'https://ice2.ipip.cz/status-json.xsl', mount: '/Clubradio.mp3' },
@@ -128,7 +129,7 @@ function rgbToHsl(r, g, b) {
 // Stav prehrávača
 // ====================================================================
 let current = 0, want = false, lastDrop = 0, playKind = 'stop';
-let retries = 0, retryT = null, retrying = false, stallT = null, metaT = null, metaFails = 0;
+let retries = 0, retryT = null, retrying = false, stallT = null, metaT = null;
 let timerEnd = 0, timerT = null;
 let nowTitle = '';
 
@@ -281,7 +282,7 @@ $('carPlay').onclick = toggle;
 function selectStation(s, autoplay) {
   const was = want;
   if (want) stop();
-  station = s; current = 0; metaFails = 0;
+  station = s; current = 0;
   store.set('current', s.id);
   store.set('currentObj', s);
   renderStation(); renderFavs(); renderResultsMarks();
@@ -329,25 +330,43 @@ function setMediaHandlers() {
 // ====================================================================
 // Práve hrá + história
 // ====================================================================
-async function fetchMeta() {
-  const s = station.streams.find(x => x.status);
-  if (!s || metaFails >= 2) return;
-  const sid = station.id;
-  try {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 6000);
-    const r = await fetch(s.status + '?_=' + Date.now(), { signal: ctrl.signal, cache: 'no-store' });
-    clearTimeout(t);
-    const j = await r.json();
+// Zdroje názvu skladby v poradí: play.cz OnAir (ak ho stanica má), potom Icecast status-json.
+// Zdroj, ktorý zlyhá (sieť, CORS, zlý formát), sa na 5 minút preskočí, potom sa skúsi znova.
+const metaSkip = {};
+const META_SKIP_MS = 5 * 60000;
+function metaSources(st) {
+  const out = [];
+  const onair = st.onair || PRESETS.find(x => x.id === st.id)?.onair;
+  if (onair) out.push({ key: 'onair:' + onair, url: `https://onair.play.cz/json/${encodeURIComponent(onair)}.json`, parse: j => {
+    const a = String(j?.artist || '').trim(), t = String(j?.song || '').trim();
+    return a && t ? `${a} – ${t}` : a || t;
+  } });
+  for (const x of st.streams.filter(x => x.status)) out.push({ key: 'ice:' + x.status + x.mount, url: x.status, parse: j => {
     let src = j?.icestats?.source;
-    if (!src) return;
+    if (!src) return '';
     if (!Array.isArray(src)) src = [src];
-    const m = src.find(x => String(x.listenurl || '').endsWith(s.mount)) || (src.length === 1 ? src[0] : null);
-    const raw = m && (m.title && m.artist ? `${m.artist} – ${m.title}` : m.title || '');
-    const title = String(raw || '').trim();
-    if (sid !== station.id) return;
-    if (title && title !== nowTitle) { setTitle(title); addHistory(title); }
-  } catch { metaFails++; }
+    const m = src.find(y => String(y.listenurl || '').endsWith(x.mount)) || (src.length === 1 ? src[0] : null);
+    return String((m && (m.title && m.artist ? `${m.artist} – ${m.title}` : m.title)) || '').trim();
+  } });
+  return out;
+}
+async function fetchMeta() {
+  const sid = station.id;
+  for (const src of metaSources(station)) {
+    if (Date.now() < (metaSkip[src.key] || 0)) continue;
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 6000);
+      const r = await fetch(src.url + (src.url.includes('?') ? '&' : '?') + '_=' + Date.now(), { signal: ctrl.signal, cache: 'no-store' });
+      clearTimeout(t);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const title = src.parse(await r.json());
+      if (!title) continue;                                       // zdroj odpovedal, ale bez názvu: skús ďalší
+      if (sid !== station.id) return;
+      if (title !== nowTitle) { setTitle(title); addHistory(title); }
+      return;
+    } catch { metaSkip[src.key] = Date.now() + META_SKIP_MS; }
+  }
 }
 function startMeta() { stopMeta(); fetchMeta(); metaT = setInterval(fetchMeta, META_MS); }
 function stopMeta() { clearInterval(metaT); metaT = null; }
