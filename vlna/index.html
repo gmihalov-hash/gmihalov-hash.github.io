@@ -46,7 +46,7 @@ header{display:flex;align-items:center;justify-content:space-between;height:36px
   margin-top:18px;aspect-ratio:1/1;width:100%;border-radius:22px;background:var(--red);color:var(--cream);
   display:flex;flex-direction:column;justify-content:space-between;padding:22px;position:relative;overflow:hidden;
 }
-.tile .tag{font-size:14px;opacity:.85}
+.tile .tag{font-size:14px}
 .tile h1{margin:0;font-size:clamp(38px,12vw,58px);line-height:1;letter-spacing:-.03em;font-weight:800}
 .tile svg{position:absolute;left:0;right:0;top:38%;width:100%;height:90px;opacity:.22}
 .tile.on svg path{animation:drift 6s linear infinite}
@@ -77,13 +77,13 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .sheet h2{margin:0 0 12px;font-size:17px}
 .opts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .opts button{height:48px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:15px}
-.opts button[aria-pressed=true]{border-color:var(--red);color:var(--red);font-weight:600}
+.opts button[aria-pressed=true]{border-color:var(--red);background:var(--red);color:#fff;font-weight:600}
 .close{margin-top:12px;width:100%;height:46px;border-radius:12px;border:0;background:var(--line);color:var(--ink);font:inherit}
 .hint{font-size:13px;color:var(--dim);margin:12px 0 0}
 </style>
 </head>
 <body>
-<div class="app">
+<main class="app">
   <header>
     <span class="brand">Vlna</span>
     <span class="net" id="net"></span>
@@ -101,7 +101,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 
   <section class="now">
     <div class="title" id="title"></div>
-    <div class="state"><span class="dot" id="dot"></span><span id="state">Zastavené</span></div>
+    <div class="state" role="status" aria-live="polite"><span class="dot" id="dot" aria-hidden="true"></span><span id="state">Zastavené</span></div>
   </section>
 
   <div class="controls">
@@ -112,7 +112,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     </button>
     <button class="side" id="srvBtn" type="button">Server<small id="srvLbl">auto</small></button>
   </div>
-</div>
+</main>
 
 <dialog id="timerDlg">
   <div class="sheet">
