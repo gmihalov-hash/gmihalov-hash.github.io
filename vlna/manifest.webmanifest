@@ -1,0 +1,17 @@
+{
+  "name": "Vlna",
+  "short_name": "Vlna",
+  "description": "Prehrávač internetových rádií",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#141312",
+  "theme_color": "#141312",
+  "lang": "sk",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
