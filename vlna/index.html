@@ -69,6 +69,11 @@
       <button class="chip" id="srvBtn" type="button">Server<small id="srvLbl">auto</small></button>
       <button class="chip" id="carBtn" type="button">Do auta<small>veľké tlačidlá</small></button>
     </div>
+
+    <section class="similar" id="similar" aria-labelledby="simH" hidden>
+      <h2 id="simH">Podobné stanice</h2>
+      <ul class="sim-list" id="simList"></ul>
+    </section>
   </section>
 
   <!-- ===== Stanice ===== -->
@@ -158,6 +163,7 @@
       <button type="button" id="exportBtn">Zálohovať dáta (súbor)</button>
       <button type="button" id="importBtn">Obnoviť zo zálohy</button>
     </div>
+    <p class="hint" id="verLbl"></p>
     <input type="file" id="importFile" accept="application/json,.json" hidden>
     <button class="close" type="button" data-close>Zavrieť</button>
   </div>
@@ -212,9 +218,12 @@
   </div>
 </div>
 
+<div class="upd" id="updBar" role="status" hidden><span>Je dostupná nová verzia Vlny.</span><button type="button" id="updBtn">Obnoviť</button></div>
+
 <div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toastText"></span><button type="button" id="toastAct" hidden></button></div>
 
 <audio id="audio" preload="none" playsinline></audio>
+<script src="stations.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -3,10 +3,11 @@
 // ====================================================================
 // Konfigurácia
 // ====================================================================
+const VERSION = '3.0';
 const PRESETS = [
   {
     id: 'preset:clubradio', name: 'Club Rádio', tag: 'Dance · Club · House', color: '#d7261e',
-    logo: '', source: 'preset', homepage: 'https://www.clubradio.cz',
+    logo: '', source: 'preset', homepage: 'https://www.clubradio.cz', country: 'CZ', tags: ['dance', 'club', 'house'],
     streams: [
       { id: 'ipip', label: 'ipip.cz', info: 'MP3', url: 'https://ice2.ipip.cz/Clubradio.mp3',
         status: 'https://ice2.ipip.cz/status-json.xsl', mount: '/Clubradio.mp3' },
@@ -19,6 +20,7 @@ const TIMER_OPTS = [0, 15, 30, 60, 90, 120];
 const STALL_MS = 12000;
 const META_MS = 20000;
 const HISTORY_MAX = 20;
+const SIMILAR_MAX = 8;
 
 // ====================================================================
 // Úložisko
@@ -283,6 +285,7 @@ function selectStation(s, autoplay) {
   store.set('current', s.id);
   store.set('currentObj', s);
   renderStation(); renderFavs(); renderResultsMarks();
+  loadSimilar();
   if (autoplay ?? was) { retries = 0; start(); }
 }
 function step(dir) {
@@ -502,27 +505,39 @@ let country = 'SK', results = [], searchCtl = null, searchT = null;
 function rbToStation(r) {
   let u; try { u = new URL(r.url_resolved || r.url); } catch { return null; }
   const info = [r.codec, r.bitrate ? r.bitrate + ' kbps' : ''].filter(Boolean).join(' ');
-  const tags = String(r.tags || '').split(',').map(t => t.trim()).filter(Boolean).slice(0, 3).join(' · ');
+  const tagList = [...new Set(String(r.tags || '').split(',').map(t => t.trim().toLowerCase()).filter(Boolean))].slice(0, 6);
+  const tags = tagList.slice(0, 3).join(' · ');
   return {
-    id: 'rb:' + r.stationuuid, name: String(r.name || '').trim() || u.host, tag: tags || r.country || '',
+    id: 'rb:' + r.stationuuid, name: String(r.name || '').trim() || u.host, tag: tags || r.country || r.countrycode || '',
     logo: /^https:/.test(r.favicon || '') ? r.favicon : '', source: 'rb', homepage: r.homepage || '',
-    country: r.countrycode || '', https: u.protocol === 'https:',
+    country: r.countrycode || '', https: u.protocol === 'https:', tags: tagList,
     streams: [{ id: 'main', label: u.host, info, url: u.href, status: u.origin + '/status-json.xsl', mount: u.pathname }]
   };
 }
-async function rbFetch(path) {
+// signal = zrušenie zvonka (nové hľadanie, iná stanica); každý pokus má vlastný 8 s limit
+async function rbFetch(path, signal) {
   let lastErr;
   for (const h of RB_HOSTS) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const ctl = new AbortController();
+    const onAbort = () => ctl.abort();
+    signal?.addEventListener('abort', onAbort);
+    const t = setTimeout(() => ctl.abort(), 8000);
     try {
-      searchCtl?.abort(); searchCtl = new AbortController();
-      const t = setTimeout(() => searchCtl.abort(), 8000);
-      const r = await fetch(h + path, { signal: searchCtl.signal });
-      clearTimeout(t);
+      const r = await fetch(h + path, { signal: ctl.signal });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return await r.json();
     } catch (e) { lastErr = e; }
+    finally { clearTimeout(t); signal?.removeEventListener('abort', onAbort); }
   }
   throw lastErr;
+}
+const FALLBACK = (window.VLNA_FALLBACK || []).map(rbToStation).filter(Boolean);
+function fallbackFilter(q, cc) {
+  const n = q.replace(/^#/, '').toLowerCase();
+  const norm = x => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return FALLBACK.filter(s => (!cc || s.country === cc) &&
+    (!n || norm(s.name).includes(norm(n)) || s.tags.some(t => norm(t).includes(norm(n)))));
 }
 async function search() {
   const q = $('q').value.trim();
@@ -530,11 +545,13 @@ async function search() {
   if (country) p.set('countrycode', country);
   if (q) p.set(q.startsWith('#') ? 'tag' : 'name', q.replace(/^#/, ''));
   $('searchNote').textContent = 'Hľadám…';
+  searchCtl?.abort(); searchCtl = new AbortController();
+  const sig = searchCtl.signal;
   try {
-    let data = await rbFetch('/json/stations/search?' + p);
+    let data = await rbFetch('/json/stations/search?' + p, sig);
     if (q && !q.startsWith('#') && data.length < 5) {           // skús aj žáner
       p.delete('name'); p.set('tag', q);
-      const more = await rbFetch('/json/stations/search?' + p);
+      const more = await rbFetch('/json/stations/search?' + p, sig);
       const seen = new Set(data.map(d => d.stationuuid));
       data = data.concat(more.filter(m => !seen.has(m.stationuuid)));
     }
@@ -548,9 +565,13 @@ async function search() {
       : 'Nič som nenašiel.';
     renderResults();
   } catch (e) {
-    if (e && e.name === 'AbortError' && $('q').value.trim() !== q) return;
-    $('searchNote').textContent = navigator.onLine ? 'Katalóg sa nepodarilo načítať. Skús znova o chvíľu.' : 'Si offline.';
-    results = []; renderResults();
+    if (sig.aborted) return;                                       // prebieha novšie hľadanie
+    results = fallbackFilter(q, country);
+    const why = navigator.onLine ? 'Katalóg nie je dostupný.' : 'Si offline.';
+    $('searchNote').textContent = results.length
+      ? `${why} Zobrazujem zabudovaný zoznam overených staníc (${results.length}).`
+      : `${why} V zabudovanom zozname som nič nenašiel.`;
+    renderResults();
   }
 }
 function renderResults() {
@@ -566,7 +587,7 @@ function renderResults() {
       </button>
     </li>`).join('');
 }
-function renderResultsMarks() { if (results.length) renderResults(); }
+function renderResultsMarks() { if (results.length) renderResults(); renderSimilar(); }
 $('results').addEventListener('click', e => {
   const r = e.target.closest('[data-r]'), f = e.target.closest('[data-fav]');
   if (f) {
@@ -583,6 +604,92 @@ for (const b of $('country').querySelectorAll('button')) b.onclick = () => {
   for (const x of $('country').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x === b));
   search();
 };
+
+// ====================================================================
+// Podobné stanice (záložka Hrá)
+// žánre: najprv rovnaká krajina (pri SK/CZ obe), potom ostatné;
+// bez žánrov: populárne z rovnakej krajiny; bez krajiny alebo bez katalógu: skryté
+// ====================================================================
+let similar = [], similarFor = null, similarCtl = null;
+const similarCache = new Map();
+function stationTags(s) {
+  if (Array.isArray(s.tags)) return s.tags;
+  const p = PRESETS.find(x => x.id === s.id);
+  if (p) return p.tags;
+  if (s.source !== 'rb') return [];
+  return String(s.tag || '').split('·').map(t => t.trim().toLowerCase()).filter(t => t && t !== String(s.country || '').toLowerCase());
+}
+const stationCountry = s => s.country || PRESETS.find(x => x.id === s.id)?.country || '';
+async function loadSimilar() {
+  const s = station;
+  similarFor = s.id;
+  similarCtl?.abort(); similarCtl = new AbortController();
+  const sig = similarCtl.signal;
+  if (similarCache.has(s.id)) { similar = similarCache.get(s.id); renderSimilar(); return; }
+  similar = []; renderSimilar();
+  const tags = stationTags(s).slice(0, 2), cc = stationCountry(s);
+  if (!tags.length && !cc) return;
+  const base = { hidebroken: 'true', is_https: 'true', order: 'clickcount', reverse: 'true' };
+  let ok = 0;
+  const q = o => rbFetch('/json/stations/search?' + new URLSearchParams({ ...base, ...o }), sig)
+    .then(r => { ok++; return r; })
+    .catch(e => { if (sig.aborted) throw e; return null; });
+  const near = cc === 'SK' ? ['SK', 'CZ'] : cc === 'CZ' ? ['CZ', 'SK'] : cc ? [cc] : [];   // vlastná krajina prvá
+  try {
+    let tiers;
+    if (tags.length) {
+      const t1 = (await Promise.all(near.flatMap(c => tags.map(t => q({ tag: t, countrycode: c, limit: '15' }))))).filter(Boolean);
+      const pool1 = t1.flat();
+      let pool2 = [];
+      if (pool1.length < SIMILAR_MAX * 2) pool2 = (await Promise.all(tags.map(t => q({ tag: t, limit: '20' })))).filter(Boolean).flat();
+      tiers = [pool1, pool2];
+    } else {
+      const r = await q({ countrycode: cc, limit: '30' });
+      if (!r) return;
+      tiers = [r];
+    }
+    if (!ok) return;                                               // katalóg nedostupný → skryť, nič neukladať
+    const want = new Set(tags);
+    const seen = new Set([s.id, ...favs.map(f => f.id)]);
+    const seenName = new Set([s, ...favs].map(f => f.name.toLowerCase()));   // katalóg má duplicity s iným ID
+    const scored = [];
+    tiers.forEach((pool, tier) => pool.forEach((r, i) => {
+      const st = rbToStation(r);
+      if (!st || !st.https || seen.has(st.id) || seenName.has(st.name.toLowerCase())) return;
+      seen.add(st.id); seenName.add(st.name.toLowerCase());
+      const match = st.tags.filter(t => want.has(t)).length;
+      scored.push({ st, score: tier * 1000 - match * 100 + i });
+    }));
+    const list = scored.sort((a, b) => a.score - b.score).slice(0, SIMILAR_MAX).map(x => x.st);
+    if (sig.aborted || similarFor !== s.id) return;
+    similarCache.set(s.id, list);
+    similar = list; renderSimilar();
+  } catch { /* zrušené */ }
+}
+function renderSimilar() {
+  const sec = $('similar');
+  sec.hidden = !similar.length;
+  if (!similar.length) { $('simList').innerHTML = ''; return; }
+  $('simList').innerHTML = similar.map((s, i) => `
+    <li class="sim">
+      <button class="sim-main" type="button" data-sim="${i}" aria-label="Prehrať ${esc(s.name)}">
+        ${logoHTML(s)}<span class="sim-name">${esc(s.name)}</span><span class="sim-meta">${esc(s.tag || s.country)}</span>
+      </button>
+      <button class="sim-fav" type="button" data-simfav="${i}" aria-label="Pridať do obľúbených: ${esc(s.name)}" aria-pressed="${isFav(s)}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>
+      </button>
+    </li>`).join('');
+}
+$('simList').addEventListener('click', e => {
+  const m = e.target.closest('[data-sim]'), f = e.target.closest('[data-simfav]');
+  if (f) {
+    const s = similar[+f.dataset.simfav];
+    if (isFav(s)) { favs = favs.filter(x => x.id !== s.id); saveFavs(); renderFavs(); renderStation(); renderResultsMarks(); toast(`Odobraté: ${s.name}`); }
+    else addFav(s);
+    return;
+  }
+  if (m) { selectStation(similar[+m.dataset.sim], true); window.scrollTo(0, 0); }
+});
 
 // vlastná URL
 $('addUrlBtn').onclick = () => { $('urlErr').textContent = ''; $('urlForm').reset(); $('urlDlg').showModal(); };
@@ -709,7 +816,7 @@ $('importFile').addEventListener('change', async e => {
 function persistAll() {
   saveFavs(); store.set('likes', likes); store.set('history', history); store.set('stats', stats);
   if (!favs.some(f => f.id === station.id) && favs[0]) station = favs[0];
-  renderStation(); renderFavs(); renderSongs();
+  renderStation(); renderFavs(); renderSongs(); loadSimilar();
 }
 
 // ====================================================================
@@ -776,7 +883,39 @@ renderFavs();
 renderSongs();
 setState('stop', 'Zastavené');
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+$('verLbl').textContent = 'Vlna ' + VERSION;
+
+// Nová verzia: nový service worker čaká, kým používateľ ťukne na Obnoviť.
+// Obnovenie nikdy neprebehne samo, prehrávanie sa po ňom skúsi obnoviť.
+if (sessionStorage.getItem('vlna.resume') === '1') {
+  sessionStorage.removeItem('vlna.resume');
+  retries = 0; start();
 }
+function offerUpdate(reg) {
+  if (!reg.waiting || !navigator.serviceWorker.controller) return;   // prvá inštalácia nie je aktualizácia
+  $('updBar').hidden = false;
+  $('updBtn').onclick = () => {
+    $('updBtn').disabled = true;
+    if (want) sessionStorage.setItem('vlna.resume', '1');
+    reg.waiting.postMessage('skip');
+  };
+}
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloading || !$('updBtn').disabled) return;                // reload iba po ťuknutí
+    reloading = true; location.reload();
+  });
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    offerUpdate(reg);
+    reg.addEventListener('updatefound', () => {
+      const w = reg.installing;
+      w?.addEventListener('statechange', () => { if (w.state === 'installed') offerUpdate(reg); });
+    });
+    const check = () => reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    setInterval(check, 30 * 60000);
+  }).catch(() => {});
+}
+loadSimilar();
 }

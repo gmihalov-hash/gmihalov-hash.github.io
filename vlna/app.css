@@ -68,6 +68,30 @@ svg{fill:currentColor}
 .chip small{font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .chip.active{border-color:var(--red)}
 
+/* podobné stanice */
+.similar{margin-top:22px}
+.similar h2{margin:0 0 8px;font-size:15px;color:var(--dim);font-weight:600}
+.sim-list{list-style:none;margin:0 -20px;padding:0 20px 4px;display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-inline:20px;scrollbar-width:none}
+.sim-list::-webkit-scrollbar{display:none}
+.sim{flex:none;width:118px;position:relative;scroll-snap-align:start}
+.sim-main{width:100%;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:10px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;min-height:132px}
+.sim .logo{width:48px;height:48px;border-radius:10px;display:grid;place-items:center;font-weight:700;color:var(--cream);overflow:hidden;font-size:17px}
+.sim .logo img{width:100%;height:100%;object-fit:cover;background:#fff}
+.sim-name{font-size:14px;font-weight:600;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;width:100%}
+.sim-meta{font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%}
+.sim-fav{position:absolute;top:4px;right:4px;width:44px;height:44px;border:0;background:none;display:grid;place-items:center;color:var(--dim)}
+.sim-fav svg{width:20px;height:20px}
+.sim-fav[aria-pressed=true]{color:var(--accent)}
+
+/* nová verzia */
+.upd{
+  position:fixed;left:16px;right:16px;top:calc(env(safe-area-inset-top) + 8px);max-width:488px;margin:0 auto;z-index:55;
+  background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px 8px 8px 14px;display:flex;align-items:center;gap:10px;font-size:15px;
+  box-shadow:0 6px 18px rgba(0,0,0,.3)
+}
+.upd span{flex:1}
+.upd button{border:0;border-radius:10px;background:var(--red);color:#fff;font-weight:600;min-height:40px;padding:0 14px}
+
 /* zoznamy */
 .list{list-style:none;margin:8px 0 0;padding:0}
 .row{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);background:var(--bg)}

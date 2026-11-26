@@ -1,10 +1,13 @@
 // Cache iba pre samotnú aplikáciu. Stream a metadáta idú vždy priamo zo siete.
-const CACHE = 'vlna-v4';
-const SHELL = ['./', './index.html', './app.css', './app.js', './manifest.webmanifest', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
+const CACHE = 'vlna-v5';
+const SHELL = ['./', './index.html', './app.css', './app.js', './stations.js', './manifest.webmanifest', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // nová verzia čaká, kým používateľ v aplikácii ťukne na Obnoviť
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));
 });
+
+self.addEventListener('message', e => { if (e.data === 'skip') self.skipWaiting(); });
 
 self.addEventListener('activate', e => {
   e.waitUntil(
