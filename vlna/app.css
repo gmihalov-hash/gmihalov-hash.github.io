@@ -82,7 +82,7 @@ svg{fill:currentColor}
 .row .act[aria-pressed=true]{color:var(--accent)}
 .row .act:disabled{opacity:.3}
 .row.dragging{opacity:.85;box-shadow:0 8px 20px rgba(0,0,0,.35);position:relative;z-index:2}
-.handle{touch-action:none;cursor:grab}
+.handle{touch-action:none;cursor:grab;border:0;background:none}
 .empty,.note{color:var(--dim);font-size:14px;margin:12px 0}
 .source{color:var(--dim);font-size:12px;margin:16px 0 0}
 

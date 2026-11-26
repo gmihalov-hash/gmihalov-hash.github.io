@@ -424,7 +424,7 @@ function renderFavs() {
       <button class="main" type="button" data-play="${esc(s.id)}"><span class="name">${esc(s.name)}</span><span class="meta">${esc(s.tag || s.streams[0].info || '')}</span></button>
       ${editing
         ? `<button class="act" type="button" data-del="${esc(s.id)}" aria-label="Odstrániť ${esc(s.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h12l-1 13H7zM9 4h6l1 2H8z"/></svg></button>
-           <span class="act handle" data-handle aria-label="Presunúť ${esc(s.name)}" role="img"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v2H4zM4 11h16v2H4zM4 15h16v2H4z"/></svg></span>`
+           <button class="act handle" type="button" data-handle="${esc(s.id)}" aria-label="Presunúť ${esc(s.name)}" aria-describedby="moveHint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v2H4zM4 11h16v2H4zM4 15h16v2H4z"/></svg></button>`
         : ''}
     </li>`).join('');
   for (const s of favs) colorFromLogo(s);
@@ -472,6 +472,20 @@ $('favList').addEventListener('click', e => {
   };
   list.addEventListener('pointerup', end);
   list.addEventListener('pointercancel', end);
+  // klávesnica: šípka hore/dole presunie stanicu
+  list.addEventListener('keydown', e => {
+    const h = e.target.closest('[data-handle]');
+    if (!h || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    e.preventDefault();
+    const i = favs.findIndex(f => f.id === h.dataset.handle);
+    const j = i + (e.key === 'ArrowUp' ? -1 : 1);
+    if (i < 0 || j < 0 || j >= favs.length) return;
+    [favs[i], favs[j]] = [favs[j], favs[i]];
+    saveFavs(); renderFavs(); setMediaHandlers();
+    const moved = [...list.querySelectorAll('[data-handle]')].find(b => b.dataset.handle === favs[j].id);
+    moved?.focus();
+    $('moveLive').textContent = `${favs[j].name}: pozícia ${j + 1} z ${favs.length}`;
+  });
 }
 function addFav(s) {
   if (isFav(s)) return;
@@ -739,6 +753,19 @@ $('statsOpen').onclick = () => { $('moreDlg').close(); renderStats(); $('statsDl
 for (const d of document.querySelectorAll('dialog')) {
   d.addEventListener('click', e => { if (e.target === d || e.target.hasAttribute('data-close')) d.close(); });
 }
+
+// ====================================================================
+// Iné okno aplikácie zmenilo dáta → načítať, nič neprepísať
+// ====================================================================
+window.addEventListener('storage', e => {
+  if (!e.key || !e.key.startsWith('vlna.')) return;
+  const k = e.key.slice(5);
+  if (k === 'favs') { favs = store.get('favs', favs); renderFavs(); renderStation(); renderResultsMarks(); }
+  else if (k === 'likes') { likes = store.get('likes', likes); renderSongs(); setTitle(nowTitle); }
+  else if (k === 'history') { history = store.get('history', history); renderSongs(); }
+  else if (k === 'stats') { stats = store.get('stats', stats); }
+  else if (k === 'colors') { colors = store.get('colors', colors); }
+});
 
 // ====================================================================
 // Štart
