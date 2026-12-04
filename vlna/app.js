@@ -3,7 +3,7 @@
 // ====================================================================
 // Konfigurácia
 // ====================================================================
-const VERSION = '3.1';
+const VERSION = '3.2';
 const PRESETS = [
   {
     id: 'preset:clubradio', name: 'Club Rádio', tag: 'Dance · Club · House', color: '#d7261e',
@@ -19,6 +19,7 @@ const PRESETS = [
 const RB_HOSTS = ['https://de1.api.radio-browser.info', 'https://all.api.radio-browser.info'];
 const TIMER_OPTS = [0, 15, 30, 60, 90, 120];
 const STALL_MS = 12000;
+const HOLD_MS = 10 * 60 * 1000;   // ako dlho drží pauza stream stlmený (iOS PWA keep-alive)
 const META_MS = 20000;
 const HISTORY_MAX = 20;
 const SIMILAR_MAX = 8;
@@ -131,6 +132,7 @@ function rgbToHsl(r, g, b) {
 let current = 0, want = false, lastDrop = 0, playKind = 'stop';
 let retries = 0, retryT = null, retrying = false, stallT = null, metaT = null;
 let timerEnd = 0, timerT = null;
+let held = false, holdT = null;   // pauza = stream beží stlmený, proces aplikácie zostane živý
 let nowTitle = '';
 
 function setState(kind, text) {
@@ -210,6 +212,7 @@ function streamIndex() {
 }
 
 function start() {
+  release();
   want = true;
   clearTimeout(retryT); retrying = false;
   const s = station.streams[streamIndex()];
@@ -231,12 +234,43 @@ function drop() {
   audio.load();
 }
 function stop(text) {
+  release();
   want = false;
   clearTimeout(retryT); clearTimeout(stallT);
   retries = 0; retrying = false;
   drop(); stopMeta();
   setState('stop', text || 'Zastavené');
 }
+// iOS uspí PWA pár sekúnd po zastavení zvuku a tlačidlo Prehrať na zamknutej
+// obrazovke ju potom už nezobudí (WebKit bug 243258). Pauza preto stream nezhadzuje,
+// iba ho stlmí; po HOLD_MS sa zastaví naozaj.
+function release() {
+  clearTimeout(holdT); holdT = null;
+  held = false;
+  audio.muted = false;
+}
+function pause() {
+  if (held) return;
+  if (!want || audio.paused || !audio.getAttribute('src')) { stop('Pozastavené'); return; }
+  want = false;
+  clearTimeout(retryT); clearTimeout(stallT);
+  retries = 0; retrying = false;
+  audio.muted = true;
+  held = true;
+  holdT = setTimeout(() => stop('Pozastavené'), HOLD_MS);
+  setState('stop', 'Pozastavené');
+}
+function resume() {
+  // stlmený stream stále beží naživo -> stačí zapnúť zvuk; inak nové pripojenie
+  if (held && !audio.paused && !audio.ended && audio.getAttribute('src')) {
+    release();
+    want = true;
+    setState('live', `Naživo · ${station.streams[streamIndex()].label}`);
+    return;
+  }
+  retries = 0; start();
+}
+
 function scheduleRetry() {
   if (!want || retrying) return;
   retrying = true;
@@ -251,6 +285,7 @@ function scheduleRetry() {
 }
 
 audio.addEventListener('playing', () => {
+  if (held) return;
   clearTimeout(stallT); retries = 0;
   setState('live', `Naživo · ${station.streams[streamIndex()].label}`);
 });
@@ -267,21 +302,21 @@ audio.addEventListener('error', () => { if (want && audio.getAttribute('src')) s
 audio.addEventListener('ended', () => { if (want) scheduleRetry(); });
 audio.addEventListener('pause', () => {
   if (Date.now() - lastDrop < 1500 || !audio.getAttribute('src')) return;
-  if (want) stop('Pozastavené');
+  if (want || held) stop('Pozastavené');
 });
 
 window.addEventListener('online', () => { $('net').textContent = ''; if (want) { retries = 0; start(); } });
 window.addEventListener('offline', () => { $('net').textContent = 'offline'; });
 if (!navigator.onLine) $('net').textContent = 'offline';
 
-const toggle = () => { want ? stop() : (retries = 0, start()); };
+const toggle = () => { want ? stop() : resume(); };
 $('play').onclick = toggle;
 $('miniPlay').onclick = toggle;
 $('carPlay').onclick = toggle;
 
 function selectStation(s, autoplay) {
   const was = want;
-  if (want) stop();
+  if (want || held) stop();
   station = s; current = 0;
   store.set('current', s.id);
   store.set('currentObj', s);
@@ -305,8 +340,9 @@ function setMediaHandlers() {
   if (!('mediaSession' in navigator)) return;
   const ms = navigator.mediaSession;
   const set = (a, f) => { try { ms.setActionHandler(a, f); } catch {} };
-  set('play', () => { retries = 0; start(); });
-  set('pause', () => stop('Pozastavené'));
+  set('play', resume);
+  // ak iOS pri stlmenom streame ukazuje stále ikonu pauzy, druhé ťuknutie pustí zvuk
+  set('pause', () => held ? resume() : pause());
   set('stop', () => stop());
   const skip = favs.length > 1 || (!isFav(station) && favs.length > 0);
   set('nexttrack', skip ? () => step(1) : null);
@@ -770,6 +806,7 @@ $('srvOpts').addEventListener('click', e => {
   $('srvLbl').textContent = b.dataset.s === 'auto' ? 'auto' : station.streams.find(x => x.id === b.dataset.s).label;
   $('srvDlg').close();
   if (want) { retries = 0; start(); }
+  else if (held) stop('Pozastavené');
 });
 
 // ====================================================================
